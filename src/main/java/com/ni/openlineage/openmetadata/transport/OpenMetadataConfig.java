@@ -16,5 +16,6 @@ public final class OpenMetadataConfig implements TransportConfig {
     @Getter @Setter private String pipelineName;
     @Getter @Setter private String pipelineServiceUrl;
     @Getter @Setter private @Nullable String pipelineDescription;
+    @Getter @Setter private @Nullable String pipelineServiceType;
     @Getter @Setter private @Nullable SSMProvider ssm;
 }

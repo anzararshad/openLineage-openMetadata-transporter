@@ -2,7 +2,7 @@
 This is an extension for the [OpenLineage](https://github.com/OpenLineage/OpenLineage) project, providing a custom transporter for integrating OpenLineage with OpenMetadata.
 
 Lineage collected by OpenLineage will be transmitted to OpenMetadata through APIs, including:
-1. Create/update pipeline service (Airflow is assumed).
+1. Create/update pipeline service (configurable via pipelineServiceType, defaults to Airflow).
 2. Create/update pipeline.
 3. Create/update lineage edge, connecting the inlet/outlet tables collected by OpenLineage to the pipeline in transport configuration. It is assumed that the table already exists in OpenMetadata, otherwise it will not be created.
 4. Update custom property "lastUpdateTime" for output tables.
@@ -19,6 +19,7 @@ Using the 'openMetadata' transport type requires adding the following spark conf
 | spark.openlineage.transport.pipelineName        | The pipeline's name. Will be created in OpenMetadata if it doesn't exist.                    | my-pipeline                 |
 | spark.openlineage.transport.pipelineServiceUrl  | The pipeline service (Airflow) url.                                                          | http://my-airflow-host      |
 | spark.openlineage.transport.pipelineDescription | Optional pipeline description.                                                               | This is my ETL              |
+| spark.openlineage.transport.pipelineServiceType | The pipeline service type (e.g., Spark, Airflow, Flink, Dagster). Defaults to Airflow.      | Spark                       |
 | spark.openlineage.transport.timeout             | Optional timeout for sending OpenLineage info in seconds. Default is 5 seconds.              | 30                          |
 
 
@@ -34,6 +35,36 @@ To use the java agent, include the openlineage-openmetadata-transporter jar in y
 ```
 -javaagent:/path/to/openlineage-openmetadata-transporter.jar=transport.pipelineServiceUrl=http://my-airflow-host,transport.auth.apiKey=myJwtToken,transport.pipelineName=my-pipeline,transport.url=http://my-openMetadata-host'
 ```
+
+## Usage Examples
+
+### Using with Airflow (Default)
+```yaml
+spark.openlineage.transport.type: openMetadata
+spark.openlineage.transport.url: http://my-openmetadata-host
+spark.openlineage.transport.pipelineName: my-pipeline
+spark.openlineage.transport.pipelineServiceUrl: http://my-airflow-host
+# pipelineServiceType not specified - defaults to Airflow
+```
+
+### Using with Spark
+```yaml
+spark.openlineage.transport.type: openMetadata
+spark.openlineage.transport.url: http://my-openmetadata-host
+spark.openlineage.transport.pipelineName: my-pipeline
+spark.openlineage.transport.pipelineServiceUrl: http://my-spark-host
+spark.openlineage.transport.pipelineServiceType: Spark
+```
+
+### Using with Other Pipeline Engines
+```yaml
+spark.openlineage.transport.type: openMetadata
+spark.openlineage.transport.url: http://my-openmetadata-host
+spark.openlineage.transport.pipelineName: my-pipeline
+spark.openlineage.transport.pipelineServiceUrl: http://my-pipeline-host
+spark.openlineage.transport.pipelineServiceType: Flink  # or Dagster, etc.
+```
+
 ## Links
 
 Login to your [sonatype](https://s01.oss.sonatype.org/) account to release the version

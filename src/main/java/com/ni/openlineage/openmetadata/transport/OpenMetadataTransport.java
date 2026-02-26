@@ -56,6 +56,7 @@ public final class OpenMetadataTransport extends Transport implements Closeable 
   final String pipelineUrl;
   private @Nullable
   final String pipelineDescription;
+  private final String pipelineServiceType;
 
   private final Map<LineageType, Set<String>> tableNamesCache = new ConcurrentHashMap<>();
   private final static String LAST_UPDATE_TIME = "lastUpdateTime";
@@ -98,6 +99,9 @@ public final class OpenMetadataTransport extends Transport implements Closeable 
     this.pipelineServiceName = getServerName(this.pipelineServiceUrl);
     this.pipelineUrl = "/tree?dag_id=" + this.pipelineName;
     this.pipelineDescription = openMetadataConfig.getPipelineDescription();
+    this.pipelineServiceType = openMetadataConfig.getPipelineServiceType() != null
+        ? openMetadataConfig.getPipelineServiceType()
+        : "Airflow";
     if (openMetadataConfig.getSsm() != null) {
       getSsmParameters(openMetadataConfig);
     } else {
@@ -491,11 +495,11 @@ public final class OpenMetadataTransport extends Transport implements Closeable 
   public HttpPut createPipelineServiceRequest() throws Exception {
     Map requestMap = new HashMap<>();
     requestMap.put("name", pipelineServiceName);
-    requestMap.put("serviceType", "Airflow");
+    requestMap.put("serviceType", pipelineServiceType);
 
     Map connectionConfig = new HashMap<>();
     connectionConfig.put("config", new HashMap<String, String>() {{
-      put("type", "Airflow");
+      put("type", pipelineServiceType);
       put("hostPort", pipelineServiceUrl);
     }});
     requestMap.put("connection", connectionConfig);
