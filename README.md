@@ -65,6 +65,35 @@ spark.openlineage.transport.pipelineServiceUrl: http://my-pipeline-host
 spark.openlineage.transport.pipelineServiceType: Flink  # or Dagster, etc.
 ```
 
+## Features
+
+### Configurable Pipeline Service Type
+The transporter supports any OpenMetadata pipeline service type (Spark, Airflow, Flink, Dagster, DBT, etc.). Simply set `pipelineServiceType` in the configuration. If not specified, it defaults to "Airflow" for backward compatibility.
+
+### Spark Service Compatibility
+When using `pipelineServiceType: Spark`, the transporter automatically adapts to OpenMetadata's Spark service schema, which differs from Airflow. The `hostPort` field is conditionally excluded for Spark services to ensure compatibility with OpenMetadata 1.11.5+.
+
+### Enhanced Namespace Handling
+The transporter now intelligently handles both URL-based and hierarchical namespaces:
+- **URL namespaces**: Dynamically extracts database name from connection strings
+  - Example: `mongodb://localhost:27017/mydb` → extracts "mydb"
+  - Works with: MongoDB, PostgreSQL, MySQL, etc.
+- **Hierarchical namespaces**: Uses namespace directly without parsing
+  - Example: `hive.bronze` → used as-is for Iceberg catalogs
+- **Fully qualified names**: Preserves complete table paths
+  - Example: `catalog.database.table` → no modification
+
+This enables proper lineage tracking for modern lakehouse architectures using Iceberg, Hive, and other catalogs.
+
+## Testing
+
+To run tests with Java 17 (recommended):
+```bash
+JAVA_HOME=/path/to/java17 mvn clean test
+```
+
+All features are covered by comprehensive unit tests ensuring reliability and backward compatibility.
+
 ## Links
 
 Login to your [sonatype](https://s01.oss.sonatype.org/) account to release the version

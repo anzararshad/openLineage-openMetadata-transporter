@@ -96,12 +96,16 @@ public final class OpenMetadataTransport extends Transport implements Closeable 
     this.http = httpClient;
     this.pipelineName = openMetadataConfig.getPipelineName();
     this.pipelineServiceUrl = openMetadataConfig.getPipelineServiceUrl();
-    this.pipelineServiceName = getServerName(this.pipelineServiceUrl);
-    this.pipelineUrl = "/tree?dag_id=" + this.pipelineName;
-    this.pipelineDescription = openMetadataConfig.getPipelineDescription();
     this.pipelineServiceType = openMetadataConfig.getPipelineServiceType() != null
         ? openMetadataConfig.getPipelineServiceType()
         : "Airflow";
+    // Use extracted hostname from URL if available, otherwise use default based on service type
+    String extractedName = getServerName(this.pipelineServiceUrl);
+    this.pipelineServiceName = extractedName != null
+        ? extractedName
+        : (this.pipelineServiceType.toLowerCase() + "-apps");
+    this.pipelineUrl = "/tree?dag_id=" + this.pipelineName;
+    this.pipelineDescription = openMetadataConfig.getPipelineDescription();
     if (openMetadataConfig.getSsm() != null) {
       getSsmParameters(openMetadataConfig);
     } else {
@@ -161,18 +165,32 @@ public final class OpenMetadataTransport extends Transport implements Closeable 
   @Override
   public void emit(@NonNull OpenLineage.RunEvent runEvent) {
     try {
+      // Process INLET datasets on START events
       if (runEvent.getEventType().equals(OpenLineage.RunEvent.EventType.START)) {
         Set<String> inputTableNames = getTableNames(runEvent.getInputs(), LineageType.INLET);
         inputTableNames.forEach(tableName -> {
           sendToOpenMetadata(tableName, LineageType.INLET);
         });
+        log.info("START event - Input tables ({}): {}", inputTableNames.size(), inputTableNames);
       }
 
+      // Process OUTLET datasets on RUNNING events (for streaming jobs)
+      // This aligns with OpenLineage standard for continuous streaming visibility
+      if (runEvent.getEventType().equals(OpenLineage.RunEvent.EventType.RUNNING)) {
+        Set<String> outputTableNames = getTableNames(runEvent.getOutputs(), LineageType.OUTLET);
+        outputTableNames.forEach(tableName -> {
+          sendToOpenMetadata(tableName, LineageType.OUTLET);
+        });
+        log.info("RUNNING event - Output tables ({}): {}", outputTableNames.size(), outputTableNames);
+      }
+
+      // Process OUTLET datasets on COMPLETE events (for batch jobs)
       if (runEvent.getEventType().equals(OpenLineage.RunEvent.EventType.COMPLETE)) {
         Set<String> outputTableNames = getTableNames(runEvent.getOutputs(), LineageType.OUTLET);
         outputTableNames.forEach(tableName -> {
           sendToOpenMetadata(tableName, LineageType.OUTLET);
         });
+        log.info("COMPLETE event - Output tables ({}): {}", outputTableNames.size(), outputTableNames);
       }
     } catch (Exception e) {
       log.error("failed to emit event to OpenMetadata: {}", e.getMessage(), e);
@@ -216,10 +234,16 @@ public final class OpenMetadataTransport extends Transport implements Closeable 
         .collect(Collectors.toSet());
   }
 
-  private String generateTableName(String name, String namespace) {
+  // Package-private for testing
+  String generateTableName(String name, String namespace) {
     if (name.contains(".")) {
       return name;
     } else {
+      // If namespace is not a URL (e.g., "hive.bronze"), use it directly
+      if (namespace != null && !namespace.contains("://")) {
+        return namespace + "." + name;
+      }
+      // Otherwise, try to extract database from URL (e.g., mongodb://...)
       String dbName = extractDbNameFromUrl(namespace);
       if (dbName != null) {
         return dbName + "." + name;
@@ -271,7 +295,16 @@ public final class OpenMetadataTransport extends Transport implements Closeable 
     String path = "api/v1/search/query";
     Map<String, String> queryParams = new HashMap<>();
     queryParams.put("size", "10");
-    queryParams.put("q", "fullyQualifiedName:*" + tableName);
+    // Extract just the table name (last part after "/" or ".")
+    // OpenMetadata search works best with simple table names across all fields
+    String simpleTableName = tableName;
+    if (tableName.contains("/")) {
+      simpleTableName = tableName.substring(tableName.lastIndexOf("/") + 1);
+    }
+    if (simpleTableName.contains(".")) {
+      simpleTableName = simpleTableName.substring(simpleTableName.lastIndexOf(".") + 1);
+    }
+    queryParams.put("q", simpleTableName);
     return createGetRequest(path, queryParams);
   }
 
@@ -397,9 +430,13 @@ public final class OpenMetadataTransport extends Transport implements Closeable 
     if (lineageType == LineageType.OUTLET) {
       edgeMap.put("fromEntity", createEntityMap("pipeline", pipelineId));
       edgeMap.put("toEntity", createEntityMap("table", tableId));
+      log.info("Creating lineage: {} - FROM: pipeline ({}), TO: table ({})",
+          lineageType, pipelineId, tableId);
     } else {
       edgeMap.put("toEntity", createEntityMap("pipeline", pipelineId));
       edgeMap.put("fromEntity", createEntityMap("table", tableId));
+      log.info("Creating lineage: {} - FROM: table ({}), TO: pipeline ({})",
+          lineageType, tableId, pipelineId);
     }
 
     Map requestMap = new HashMap<>();
@@ -498,10 +535,18 @@ public final class OpenMetadataTransport extends Transport implements Closeable 
     requestMap.put("serviceType", pipelineServiceType);
 
     Map connectionConfig = new HashMap<>();
-    connectionConfig.put("config", new HashMap<String, String>() {{
-      put("type", pipelineServiceType);
-      put("hostPort", pipelineServiceUrl);
-    }});
+    // Spark service type doesn't support hostPort field in OpenMetadata
+    // Only Airflow and similar services need hostPort
+    if ("Spark".equalsIgnoreCase(pipelineServiceType)) {
+      connectionConfig.put("config", new HashMap<String, String>() {{
+        put("type", pipelineServiceType);
+      }});
+    } else {
+      connectionConfig.put("config", new HashMap<String, String>() {{
+        put("type", pipelineServiceType);
+        put("hostPort", pipelineServiceUrl);
+      }});
+    }
     requestMap.put("connection", connectionConfig);
     String jsonRequest = toJsonString(requestMap);
     return createPutRequest("/api/v1/services/pipelineServices", jsonRequest);
